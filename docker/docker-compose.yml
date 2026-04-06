@@ -20,6 +20,10 @@ services:
       interval: 30s
       timeout: 20s
       retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256M
 
   minio:
     container_name: milvus-minio
@@ -27,17 +31,19 @@ services:
     environment:
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
-    ports:
-      - "9000:9000"
-      - "9001:9001"
+    # 不对外暴露端口，仅内部网络访问
     volumes:
       - milvus-minio:/minio_data
-    command: minio server /minio_data --console-address ":9001"
+    command: minio server /minio_data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 30s
       timeout: 20s
       retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256M
 
   milvus:
     container_name: milvus-standalone
@@ -62,6 +68,34 @@ services:
     depends_on:
       - etcd
       - minio
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  neo4j:
+    container_name: rag-neo4j
+    image: neo4j:5.18-community
+    environment:
+      NEO4J_AUTH: neo4j/rag828160
+      NEO4J_server_memory_heap_initial__size: 256M
+      NEO4J_server_memory_heap_max__size: 512M
+      NEO4J_server_memory_pagecache_size: 128M
+    ports:
+      - "7687:7687"
+      - "7474:7474"
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7474"]
+      interval: 30s
+      start_period: 60s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 768M
 
 volumes:
   milvus-etcd:
@@ -69,4 +103,6 @@ volumes:
   milvus-minio:
     driver: local
   milvus-data:
+    driver: local
+  neo4j-data:
     driver: local

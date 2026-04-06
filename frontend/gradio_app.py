@@ -1,6 +1,6 @@
 """
-Gradio前端界面 - 简约美观风格
-提供问答界面和知识图谱可视化
+Gradio前端界面 - 重构版本
+模块化设计、主题支持、优化布局
 """
 import sys
 import os
@@ -10,485 +10,668 @@ import gradio as gr
 import httpx
 import json
 import base64
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
+from pathlib import Path
+
 from config import settings
+from frontend.theme import (
+    LIGHT_THEME, DARK_THEME, get_css_variables,
+    NODE_TYPE_COLORS, ENTITY_TYPES
+)
 
 
 API_BASE = f"http://localhost:{settings.api_port}/api"
+CSS_PATH = Path(__file__).parent / "styles.css"
 
 
-# ==================== 样式HTML ====================
-def get_styles() -> str:
-    """返回CSS样式 - 直接覆盖Gradio默认样式"""
-    return '''
-<style>
-/* 强制覆盖Gradio默认样式 */
-* { box-sizing: border-box; }
+# ==================== 样式加载 ====================
 
-/* 主容器 - 浅灰背景 */
-body, .gradio-container, main, [class*="container"] {
-    background: #f0f4f8 !important;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
+def load_css(theme: str = "light") -> str:
+    """加载CSS样式文件并应用主题变量"""
+    css_content = CSS_PATH.read_text(encoding="utf-8")
+    theme_obj = LIGHT_THEME if theme == "light" else DARK_THEME
 
-/* 所有卡片/分组 */
-.gr-group, [class*="group"], [class*="card"], section {
-    background: white !important;
-    border: 1px solid #d1d5db !important;
-    border-radius: 8px !important;
-    padding: 16px !important;
-    margin: 12px 0 !important;
-}
+    # 直接生成CSS变量定义（不使用<style>标签）
+    css_vars = f"""
+:root {{
+    --color-primary: {theme_obj.primary};
+    --color-primary-hover: {theme_obj.primary_hover};
+    --color-primary-light: {theme_obj.primary_light};
+    --color-success: {theme_obj.success};
+    --color-success-bg: {theme_obj.success_bg};
+    --color-warning: {theme_obj.warning};
+    --color-warning-bg: {theme_obj.warning_bg};
+    --color-error: {theme_obj.error};
+    --color-error-bg: {theme_obj.error_bg};
+    --text-primary: {theme_obj.text_primary};
+    --text-secondary: {theme_obj.text_secondary};
+    --text-muted: {theme_obj.text_muted};
+    --text-inverse: {theme_obj.text_inverse};
+    --bg-primary: {theme_obj.bg_primary};
+    --bg-secondary: {theme_obj.bg_secondary};
+    --bg-tertiary: {theme_obj.bg_tertiary};
+    --border-primary: {theme_obj.border_primary};
+    --border-secondary: {theme_obj.border_secondary};
+    --border-focus: {theme_obj.border_focus};
+    --graph-concept: {theme_obj.graph_concept};
+    --graph-person: {theme_obj.graph_person};
+    --graph-tech: {theme_obj.graph_technology};
+    --graph-org: {theme_obj.graph_org};
+    --graph-event: {theme_obj.graph_event};
+}}
+"""
+    return css_vars + "\n" + css_content
 
-/* 标题 */
-h1, .main-title h1 {
-    color: #111827 !important;
-    font-size: 24px !important;
-    font-weight: 700 !important;
-    text-align: center !important;
-    margin-bottom: 8px !important;
-}
 
-p, .main-title p {
-    color: #6b7280 !important;
-    font-size: 14px !important;
-    text-align: center !important;
-}
-
-/* 输入框 */
-input[type="text"], textarea, .gr-text-input, [class*="textbox"] input, [class*="textbox"] textarea {
-    background: white !important;
-    border: 2px solid #d1d5db !important;
-    border-radius: 6px !important;
-    color: #111827 !important;
-    font-size: 14px !important;
-    padding: 10px 12px !important;
-}
-
-input:focus, textarea:focus, .gr-text-input:focus {
-    border-color: #2563eb !important;
-    outline: 2px solid rgba(37, 99, 235, 0.3) !important;
-}
-
-/* 按钮 */
-button, .gr-button, [class*="button"] {
-    border-radius: 6px !important;
-    font-weight: 500 !important;
-    padding: 10px 20px !important;
-}
-
-button.primary, .gr-button-primary, [variant="primary"] {
-    background: #2563eb !important;
-    color: white !important;
-    border: none !important;
-}
-
-button.secondary, .gr-button-secondary {
-    background: white !important;
-    color: #374151 !important;
-    border: 1px solid #d1d5db !important;
-}
-
-button:hover {
-    opacity: 0.9 !important;
-}
-
-/* 标签 */
-label, .gr-label, [class*="label"] {
-    color: #374151 !important;
-    font-weight: 600 !important;
-    font-size: 14px !important;
-}
-
-/* 滑块 */
-input[type="range"], .gr-slider, [class*="slider"] input {
-    background: #e5e7eb !important;
-    height: 4px !important;
-}
-
-/* 标签页 */
-.tabs, [class*="tabs"], nav-tabs {
-    border-bottom: 1px solid #e5e7eb !important;
-}
-
-.tab, [class*="tab"], button.tab {
-    background: white !important;
-    color: #6b7280 !important;
-    padding: 8px 16px !important;
-    border: 1px solid #e5e7eb !important;
-    border-bottom: none !important;
-    border-radius: 4px 4px 0 0 !important;
-}
-
-.tab.active, [class*="tab-selected"], button.selected {
-    color: #2563eb !important;
-    border-bottom: 2px solid #2563eb !important;
-}
-
-/* 下拉框 */
-select, .gr-dropdown, [class*="dropdown"] select {
-    background: white !important;
-    border: 2px solid #d1d5db !important;
-    border-radius: 6px !important;
-    color: #111827 !important;
-    padding: 8px 12px !important;
-}
-
-/* 响应式 */
-@media (max-width: 768px) {
-    h1 { font-size: 18px; }
-    .gr-group { padding: 12px; }
-}
-
-/* 自定义类 */
-.tech-tag {
-    display: inline-block;
-    background: #e5e7eb;
-    color: #374151;
-    padding: 4px 12px;
-    border-radius: 4px;
-    font-size: 12px;
-    margin: 4px;
-}
-
-.status-bar {
-    display: flex;
-    justify-content: center;
-    gap: 16px;
-    padding: 12px;
-    background: white;
-    border-radius: 8px;
-    margin-bottom: 16px;
-    flex-wrap: wrap;
-}
-
-.status-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    color: #4b5563;
-}
-
-.status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    display: inline-block;
-}
-
-.status-dot.green { background: #22c55e; }
-.status-dot.red { background: #ef4444; }
-
-.answer-box {
-    background: white;
-    border: 1px solid #e5e7eb;
-    border-radius: 8px;
-    padding: 16px;
-    color: #111827;
-}
-
-.source-item {
-    background: #f9fafb;
-    border-left: 3px solid #2563eb;
-    padding: 10px 12px;
-    margin: 8px 0;
-    border-radius: 0 4px 4px 0;
-}
-
-.source-tag {
-    background: #2563eb;
-    color: white;
-    padding: 2px 6px;
-    border-radius: 3px;
-    font-size: 11px;
-}
-
-.empty-hint {
-    text-align: center;
-    color: #9ca3af;
-    padding: 24px;
-    background: #f9fafb;
-    border-radius: 6px;
-}
-
-.error-msg {
-    text-align: center;
-    color: #dc2626;
-    padding: 16px;
-    background: #fef2f2;
-    border-radius: 6px;
-}
-
-.success-msg {
-    text-align: center;
-    color: #16a34a;
-    padding: 12px;
-    background: #f0fdf4;
-    border-radius: 6px;
-}
-
-.footer {
-    text-align: center;
-    color: #6b7280;
-    font-size: 12px;
-    padding: 12px;
-    border-top: 1px solid #e5e7eb;
-    margin-top: 16px;
-}
-</style>
+def get_header_html(title: str, subtitle: str, tech_tags: List[str]) -> str:
+    """生成页面头部HTML"""
+    tags_html = "".join(
+        f'<span class="tech-tag">{tag}</span>' for tag in tech_tags
+    )
+    return f'''
+<div class="header-section">
+    <h1>{title}</h1>
+    <p>{subtitle}</p>
+    <div style="margin-top: 16px;">{tags_html}</div>
+</div>
 '''
 
 
-# ==================== API函数 ====================
+def get_status_bar_html(status_data: Dict) -> str:
+    """生成状态栏HTML"""
+    mc = status_data.get("milvus", {}).get("row_count", 0)
+    nc = status_data.get("neo4j", {}).get("node_count", 0)
+    ec = status_data.get("neo4j", {}).get("edge_count", 0)
 
-def get_system_status() -> Dict[str, Any]:
-    try:
-        response = httpx.get(f"{API_BASE}/status", timeout=5.0)
-        if response.status_code == 200:
-            return response.json()
-    except:
-        pass
-    return {"milvus": {"row_count": 0}, "neo4j": {"node_count": 0, "edge_count": 0}}
+    milvus_status = "green" if mc >= 0 else "red"
+    neo4j_status = "green" if nc >= 0 else "red"
+
+    return f'''
+<div class="status-bar">
+    <div class="status-item">
+        <span class="status-dot {milvus_status}"></span>
+        <span>Milvus</span>
+    </div>
+    <div class="status-item">
+        <span class="status-dot {neo4j_status}"></span>
+        <span>Neo4j</span>
+    </div>
+    <div class="status-item">
+        <span class="status-dot green"></span>
+        <span>LLM</span>
+    </div>
+    <div class="status-item status-count">向量: {mc}</div>
+    <div class="status-item status-count" style="color: var(--color-success);">节点: {nc}</div>
+    <div class="status-item status-count" style="color: var(--graph-event);">边: {ec}</div>
+</div>
+'''
 
 
-def chat_with_rag(query: str, top_k: int) -> tuple:
-    if not query.strip():
-        return empty_hint("请输入问题"), empty_hint("等待查询"), empty_hint("等待查询")
-    try:
-        response = httpx.post(f"{API_BASE}/chat", json={"query": query, "top_k": top_k}, timeout=60.0)
-        result = response.json()
-        answer = result.get("answer", "无法生成回答")
-        sources = result.get("sources", [])
-        graph = result.get("graph_context", {})
-        return format_answer(answer), format_sources(sources), generate_graph(graph)
-    except httpx.TimeoutException:
-        return error_msg("请求超时"), "", ""
-    except Exception as e:
-        return error_msg(f"错误: {str(e)}"), "", ""
-
+# ==================== HTML组件生成 ====================
 
 def empty_hint(text: str) -> str:
+    """空状态提示"""
     return f'<div class="empty-hint">{text}</div>'
 
 
 def error_msg(text: str) -> str:
+    """错误消息"""
     return f'<div class="error-msg">{text}</div>'
 
 
 def success_msg(text: str) -> str:
+    """成功消息"""
     return f'<div class="success-msg">{text}</div>'
 
 
 def format_answer(answer: str) -> str:
-    return f'<div class="answer-box"><b style="color:#2563eb;">AI回答</b><p style="color:#111827;margin-top:8px;line-height:1.6;">{answer}</p></div>'
+    """格式化回答内容"""
+    return f'''
+<div class="answer-box">
+    <div class="answer-header">AI 回答</div>
+    <div class="answer-content">{answer}</div>
+</div>
+'''
 
 
 def format_sources(sources: List[Dict]) -> str:
+    """格式化来源信息"""
     if not sources:
-        return empty_hint("暂无来源")
-    html = ""
+        return empty_hint("暂无来源信息")
+
+    html_parts = []
     for src in sources:
         tag = "图谱" if src.get("type") == "graph" else "向量"
-        html += f'''<div class="source-item">
-            <span class="source-tag">{tag}</span> {src.get("title", "未知")}
-            <div style="color:#6b7280;font-size:12px;margin-top:4px;">相关度: {src.get("score", 0):.1%}</div>
-            <div style="color:#4b5563;font-size:13px;margin-top:6px;">{src.get("content", "")[:150]}...</div>
-        </div>'''
-    return html
+        score = src.get("score", 0)
+        title = src.get("title", "未知来源")
+        content = src.get("content", "")
+        content_preview = content[:200] if len(content) > 200 else content
+
+        html_parts.append(f'''
+<div class="source-item">
+    <span class="source-tag">{tag}</span>
+    <span class="source-title">{title}</span>
+    <div class="source-meta">相关度: {score:.1%}</div>
+    <div class="source-content">{content_preview}...</div>
+</div>
+''')
+
+    return "".join(html_parts)
 
 
-def generate_graph(graph: Dict, height: int = 400) -> str:
-    nodes = graph.get("nodes", [])
-    edges = graph.get("edges", [])
+def generate_graph_html(
+    nodes: List[Dict],
+    edges: List[Dict],
+    height: int = 450
+) -> str:
+    """生成知识图谱可视化HTML"""
     if not nodes and not edges:
-        return empty_hint("暂无图谱")
+        return empty_hint("暂无图谱数据")
 
+    # 处理节点
     vis_nodes = []
-    seen = set()
+    seen_nodes = set()
+
     for n in nodes:
-        label = n.get("label", n.get("id", ""))
-        if label in seen: continue
-        seen.add(label)
-        colors = {"Concept": "#22c55e", "Person": "#ef4444", "Technology": "#2563eb", "Organization": "#f59e0b"}
-        vis_nodes.append({"id": label, "label": label, "color": colors.get(n.get("group"), "#8b5cf6"), "font": {"color": "#111827"}})
+        label = n.get("label", n.get("id", n.get("name", "")))
+        if label in seen_nodes:
+            continue
+        seen_nodes.add(label)
 
+        node_type = n.get("group", n.get("type", "Concept"))
+        color = NODE_TYPE_COLORS.get(node_type, "var(--graph-concept)")
+
+        vis_nodes.append({
+            "id": label,
+            "label": label,
+            "color": color,
+            "font": {"color": "var(--text-primary)", "size": 14},
+            "size": 25,
+            "shape": "dot"
+        })
+
+    # 处理边
     vis_edges = []
-    seen_e = set()
+    seen_edges = set()
+
     for e in edges:
-        f = e.get("from_id", e.get("from", ""))
-        t = e.get("to_id", e.get("to", ""))
-        l = e.get("label", "")
-        key = f"{f}|{t}|{l}"
-        if key in seen_e: continue
-        seen_e.add(key)
-        vis_edges.append({"from": f, "to": t, "label": l, "color": "#9ca3af"})
+        from_id = e.get("from_id", e.get("from", e.get("source", "")))
+        to_id = e.get("to_id", e.get("to", e.get("target", "")))
+        rel_label = e.get("label", e.get("relation", ""))
 
-    html = f'''<!DOCTYPE html><html><head><meta charset="utf-8">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.2/dist/vis-network.min.js"></script>
-<style>body{{margin:0;background:#f9fafb}}#g{{width:100%;height:{height}px}}</style></head>
-<body><div id="g"></div><script>
-new vis.Network(document.getElementById("g"),{
-nodes:new vis.DataSet({json.dumps(vis_nodes)}),
-edges:new vis.DataSet({json.dumps(vis_edges)})
-},{nodes:{font:{color:"#111827"}},edges:{font:{color:"#6b7280"}}});
-</script></body></html>'''
+        edge_key = f"{from_id}|{to_id}|{rel_label}"
+        if edge_key in seen_edges:
+            continue
+        seen_edges.add(edge_key)
 
-    encoded = base64.b64encode(html.encode()).decode()
-    return f'<iframe src="data:text/html;base64,{encoded}" style="width:100%;height:{height}px;border:none;"></iframe>'
+        vis_edges.append({
+            "from": from_id,
+            "to": to_id,
+            "label": rel_label,
+            "color": {"color": "var(--border-primary)", "inherit": False},
+            "font": {"color": "var(--text-secondary)", "size": 12},
+            "arrows": "to"
+        })
+
+    # 生成嵌入HTML
+    graph_html = f'''<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.2/dist/vis-network.min.js"></script>
+    <style>
+        body {{
+            margin: 0;
+            padding: 0;
+            background: var(--bg-tertiary);
+            font-family: sans-serif;
+        }}
+        #graph-container {{
+            width: 100%;
+            height: {height}px;
+            border: none;
+        }}
+    </style>
+</head>
+<body>
+    <div id="graph-container"></div>
+    <script>
+        var nodes = new vis.DataSet({json.dumps(vis_nodes)});
+        var edges = new vis.DataSet({json.dumps(vis_edges)});
+        var container = document.getElementById('graph-container');
+        var data = {{nodes: nodes, edges: edges}};
+        var options = {{
+            nodes: {{
+                shape: 'dot',
+                size: 25,
+                font: {{
+                    color: '#111827',
+                    size: 14,
+                    face: 'sans-serif'
+                }},
+                borderWidth: 2,
+                shadow: true
+            }},
+            edges: {{
+                color: {{
+                    color: '#9ca3af',
+                    inherit: false
+                }},
+                font: {{
+                    color: '#6b7280',
+                    size: 12,
+                    align: 'middle'
+                }},
+                arrows: {{
+                    to: {{enabled: true, scaleFactor: 0.8}}
+                }},
+                smooth: {{
+                    type: 'curvedCW',
+                    roundness: 0.2
+                }},
+                width: 2
+            }},
+            physics: {{
+                barnesHut: {{
+                    gravitationalConstant: -3000,
+                    centralGravity: 0.3,
+                    springLength: 100,
+                    springConstant: 0.05,
+                    damping: 0.15,
+                    avoidOverlap: 0.5
+                }},
+                stabilization: {{
+                    iterations: 200,
+                    fit: true
+                }},
+                enabled: true
+            }},
+            interaction: {{
+                hover: true,
+                tooltipDelay: 100,
+                zoomView: true,
+                dragView: true,
+                dragNodes: true
+            }}
+        }};
+        var network = new vis.Network(container, data, options);
+        network.on("stabilizationIterationsDone", function() {{
+            network.fit();
+        }});
+    </script>
+</body>
+</html>'''
+
+    encoded = base64.b64encode(graph_html.encode("utf-8")).decode("utf-8")
+    return f'''
+<div class="graph-container">
+    <iframe src="data:text/html;base64,{encoded}" style="width:100%;height:{height}px;border:none;"></iframe>
+</div>
+'''
+
+
+# ==================== API调用函数 ====================
+
+def get_system_status() -> Dict[str, Any]:
+    """获取系统状态"""
+    try:
+        response = httpx.get(f"{API_BASE}/status", timeout=5.0)
+        if response.status_code == 200:
+            return response.json()
+    except Exception:
+        pass
+    return {
+        "milvus": {"row_count": 0},
+        "neo4j": {"node_count": 0, "edge_count": 0}
+    }
+
+
+def chat_with_rag(query: str, top_k: int) -> tuple:
+    """RAG问答"""
+    if not query.strip():
+        return (
+            empty_hint("请输入问题开始问答"),
+            empty_hint("等待查询"),
+            empty_hint("等待查询")
+        )
+
+    try:
+        response = httpx.post(
+            f"{API_BASE}/chat",
+            json={"query": query, "top_k": top_k},
+            timeout=60.0
+        )
+        result = response.json()
+
+        answer = result.get("answer", "无法生成回答")
+        sources = result.get("sources", [])
+        graph_data = result.get("graph_context", {})
+
+        return (
+            format_answer(answer),
+            format_sources(sources),
+            generate_graph_html(
+                graph_data.get("nodes", []),
+                graph_data.get("edges", [])
+            )
+        )
+    except httpx.TimeoutException:
+        return error_msg("请求超时，请稍后重试"), "", ""
+    except Exception as e:
+        return error_msg(f"请求失败: {str(e)}"), "", ""
 
 
 def get_full_graph(limit: int = 100) -> str:
+    """获取完整知识图谱"""
     try:
-        r = httpx.get(f"{API_BASE}/graph", params={"limit": limit}, timeout=30.0)
-        return generate_graph({"nodes": r.json().get("nodes", []), "edges": r.json().get("edges", [])}, 500)
+        response = httpx.get(
+            f"{API_BASE}/graph",
+            params={"limit": limit},
+            timeout=30.0
+        )
+        data = response.json()
+        return generate_graph_html(
+            data.get("nodes", []),
+            data.get("edges", []),
+            height=500
+        )
     except Exception as e:
-        return error_msg(f"获取失败: {e}")
+        return error_msg(f"获取图谱失败: {str(e)}")
 
 
 def search_graph(query: str, depth: int) -> str:
+    """搜索知识图谱"""
     if not query.strip():
-        return empty_hint("请输入关键词")
+        return empty_hint("请输入关键词搜索")
+
     try:
-        r = httpx.post(f"{API_BASE}/graph/search", json={"query": query, "depth": depth}, timeout=30.0)
-        data = r.json()
+        response = httpx.post(
+            f"{API_BASE}/graph/search",
+            json={"query": query, "depth": depth},
+            timeout=30.0
+        )
+        data = response.json()
+
         if not data.get("nodes"):
-            return empty_hint("未找到实体")
-        return generate_graph({"nodes": data.get("nodes", []), "edges": data.get("edges", [])}, 500)
+            return empty_hint("未找到相关实体")
+
+        return generate_graph_html(
+            data.get("nodes", []),
+            data.get("edges", []),
+            height=500
+        )
     except Exception as e:
-        return error_msg(f"搜索失败: {e}")
+        return error_msg(f"搜索失败: {str(e)}")
 
 
-def insert_doc(text: str, title: str, source: str) -> str:
+def insert_document(text: str, title: str, source: str) -> str:
+    """插入文档"""
     if not text.strip():
-        return error_msg("请输入内容")
+        return error_msg("请输入文档内容")
+
     try:
-        r = httpx.post(f"{API_BASE}/vector/insert", json={"texts": [text], "titles": [title] if title else None, "sources": [source] if source else None}, timeout=30.0)
-        return success_msg(f"成功! ID: {r.json().get('ids', [])}")
+        response = httpx.post(
+            f"{API_BASE}/vector/insert",
+            json={
+                "texts": [text],
+                "titles": [title] if title else None,
+                "sources": [source] if source else None
+            },
+            timeout=30.0
+        )
+        result = response.json()
+        ids = result.get("ids", [])
+        return success_msg(f"文档插入成功! ID: {ids}")
     except Exception as e:
-        return error_msg(f"失败: {e}")
+        return error_msg(f"插入失败: {str(e)}")
 
 
-def create_entity(name: str, type: str) -> str:
+def create_entity(name: str, entity_type: str) -> str:
+    """创建实体"""
     if not name.strip():
-        return error_msg("请输入名称")
+        return error_msg("请输入实体名称")
+
     try:
-        r = httpx.post(f"{API_BASE}/graph/entity", json={"name": name, "entity_type": type}, timeout=10.0)
-        return success_msg(f"成功: {name} ({type})")
+        response = httpx.post(
+            f"{API_BASE}/graph/entity",
+            json={"name": name, "entity_type": entity_type},
+            timeout=10.0
+        )
+        return success_msg(f"实体创建成功: {name} ({entity_type})")
     except Exception as e:
-        return error_msg(f"失败: {e}")
+        return error_msg(f"创建失败: {str(e)}")
 
 
-def create_relation(f: str, t: str, r: str) -> str:
-    if not all([f, t, r]):
-        return error_msg("请填写完整")
+def create_relation(from_entity: str, to_entity: str, relation: str) -> str:
+    """创建关系"""
+    if not all([from_entity, to_entity, relation]):
+        return error_msg("请填写完整的关系信息")
+
     try:
-        httpx.post(f"{API_BASE}/graph/relation", json={"from_entity": f, "to_entity": t, "relation_type": r}, timeout=10.0)
-        return success_msg(f"成功: {f} -> {r} -> {t}")
+        httpx.post(
+            f"{API_BASE}/graph/relation",
+            json={
+                "from_entity": from_entity,
+                "to_entity": to_entity,
+                "relation_type": relation
+            },
+            timeout=10.0
+        )
+        return success_msg(f"关系创建成功: {from_entity} → {relation} → {to_entity}")
     except Exception as e:
-        return error_msg(f"失败: {e}")
+        return error_msg(f"创建失败: {str(e)}")
 
 
-# ==================== 界面 ====================
+# ==================== 界面构建 ====================
 
 def create_interface():
-    status = get_system_status()
-    mc = status.get("milvus", {}).get("row_count", 0)
-    nc = status.get("neo4j", {}).get("node_count", 0)
-    ec = status.get("neo4j", {}).get("edge_count", 0)
+    """创建Gradio界面"""
 
-    ms = "green" if mc >= 0 else "red"
-    ns = "green" if nc >= 0 else "red"
+    # 获取初始状态
+    status = get_system_status()
 
     with gr.Blocks(title="知识图谱增强RAG系统") as demo:
-        gr.HTML(get_styles())
 
-        gr.HTML(f'''
-<div style="text-align:center;padding:24px 16px;margin-bottom:16px;">
-    <h1 style="color:#111827;font-size:22px;font-weight:700;margin:0 0 8px;">知识图谱增强混合检索 RAG 智能问答系统</h1>
-    <p style="color:#6b7280;font-size:14px;margin:0;">向量检索 + 知识图谱多路召回</p>
-    <div style="margin-top:12px;">
-        <span class="tech-tag">FastAPI</span>
-        <span class="tech-tag">Milvus</span>
-        <span class="tech-tag">Neo4j</span>
-        <span class="tech-tag">阿里云LLM</span>
-    </div>
-</div>
-''')
+        # 页面头部
+        gr.HTML(get_header_html(
+            "知识图谱增强混合检索 RAG 智能问答系统",
+            "向量检索 + 知识图谱多路召回，提供精准的知识问答服务",
+            ["FastAPI", "Milvus", "Neo4j", "阿里云LLM"]
+        ))
 
-        gr.HTML(f'''
-<div class="status-bar">
-    <div class="status-item"><span class="status-dot {ms}"></span> Milvus</div>
-    <div class="status-item"><span class="status-dot {ns}"></span> Neo4j</div>
-    <div class="status-item"><span class="status-dot green"></span> LLM</div>
-    <div class="status-item" style="color:#2563eb;">向量: {mc}</div>
-    <div class="status-item" style="color:#22c55e;">节点: {nc}</div>
-    <div class="status-item" style="color:#8b5cf6;">边: {ec}</div>
-</div>
-''')
+        # 状态栏
+        gr.HTML(get_status_bar_html(status))
 
+        # 主要功能标签页
         with gr.Tabs():
+
+            # ===== 智能问答 =====
             with gr.TabItem("智能问答"):
                 with gr.Row():
+                    # 输入区域
                     with gr.Column(scale=2):
-                        query = gr.Textbox(placeholder="输入问题，如：什么是机器学习？", lines=3, label="问题")
-                        top_k = gr.Slider(1, 10, value=5, step=1, label="检索数量")
-                        ask_btn = gr.Button("开始问答", variant="primary")
+                        query_input = gr.Textbox(
+                            placeholder="输入问题，如：什么是机器学习？深度学习和神经网络有什么关系？",
+                            lines=3,
+                            label="问题",
+                            show_label=True
+                        )
+                        top_k_slider = gr.Slider(
+                            minimum=1,
+                            maximum=10,
+                            value=5,
+                            step=1,
+                            label="检索数量",
+                            info="控制向量检索和图谱召回的数量"
+                        )
+                        ask_button = gr.Button(
+                            "开始问答",
+                            variant="primary"
+                        )
+
+                    # 输出区域
                     with gr.Column(scale=3):
-                        answer = gr.HTML(value=empty_hint("输入问题后点击开始问答"))
+                        answer_output = gr.HTML(
+                            value=empty_hint("输入问题后点击开始问答"),
+                            label="回答"
+                        )
 
+                # 来源信息
                 with gr.Row():
-                    sources = gr.HTML(value=empty_hint("来源信息"))
+                    sources_output = gr.HTML(
+                        value=empty_hint("来源信息将在此显示"),
+                        label="来源"
+                    )
 
+                # 知识图谱
                 with gr.Row():
-                    graph = gr.HTML(value=empty_hint("知识图谱"))
+                    graph_output = gr.HTML(
+                        value=empty_hint("相关知识图谱将在此展示"),
+                        label="图谱"
+                    )
 
-                ask_btn.click(chat_with_rag, [query, top_k], [answer, sources, graph])
+                # 绑定事件
+                ask_button.click(
+                    chat_with_rag,
+                    inputs=[query_input, top_k_slider],
+                    outputs=[answer_output, sources_output, graph_output]
+                )
 
+            # ===== 知识图谱 =====
             with gr.TabItem("知识图谱"):
                 with gr.Row():
-                    limit = gr.Slider(10, 200, value=50, step=10, label="节点限制")
-                    load_btn = gr.Button("加载图谱", variant="primary")
+                    # 加载控制
+                    with gr.Column(scale=1):
+                        limit_slider = gr.Slider(
+                            minimum=10,
+                            maximum=200,
+                            value=50,
+                            step=10,
+                            label="节点数量限制"
+                        )
+                        load_button = gr.Button(
+                            "加载完整图谱",
+                            variant="primary"
+                        )
 
                 with gr.Row():
-                    search = gr.Textbox(placeholder="搜索实体", label="关键词")
-                    depth = gr.Slider(1, 5, value=2, step=1, label="深度")
-                    search_btn = gr.Button("搜索")
+                    # 搜索控制
+                    search_input = gr.Textbox(
+                        placeholder="输入实体名称或关键词",
+                        label="图谱搜索"
+                    )
+                    depth_slider = gr.Slider(
+                        minimum=1,
+                        maximum=5,
+                        value=2,
+                        step=1,
+                        label="扩展深度"
+                    )
+                    search_button = gr.Button("搜索图谱")
 
-                full_graph = gr.HTML(value=empty_hint("点击加载图谱"))
+                # 图谱显示区域
+                with gr.Row():
+                    full_graph_output = gr.HTML(
+                        value=empty_hint("点击「加载完整图谱」或「搜索图谱」开始探索"),
+                        label="知识图谱可视化"
+                    )
 
-                load_btn.click(get_full_graph, [limit], [full_graph])
-                search_btn.click(search_graph, [search, depth], [full_graph])
+                # 绑定事件
+                load_button.click(
+                    get_full_graph,
+                    inputs=[limit_slider],
+                    outputs=[full_graph_output]
+                )
+                search_button.click(
+                    search_graph,
+                    inputs=[search_input, depth_slider],
+                    outputs=[full_graph_output]
+                )
 
+            # ===== 数据管理 =====
             with gr.TabItem("数据管理"):
                 with gr.Row():
+                    # 文档管理
                     with gr.Column():
-                        doc_text = gr.Textbox(lines=4, placeholder="文档内容", label="内容")
-                        doc_title = gr.Textbox(label="标题")
-                        doc_source = gr.Textbox(label="来源")
-                        insert_btn = gr.Button("插入文档")
-                        insert_res = gr.HTML()
+                        gr.HTML('<div class="data-section"><h4>文档管理</h4></div>')
+                        doc_text = gr.Textbox(
+                            lines=4,
+                            placeholder="输入文档内容...",
+                            label="文档内容"
+                        )
+                        doc_title = gr.Textbox(
+                            placeholder="文档标题",
+                            label="标题"
+                        )
+                        doc_source = gr.Textbox(
+                            placeholder="来源",
+                            label="来源"
+                        )
+                        insert_button = gr.Button("插入文档", variant="primary")
+                        insert_result = gr.HTML()
 
+                    # 实体与关系管理
                     with gr.Column():
-                        entity_name = gr.Textbox(label="实体名称")
-                        entity_type = gr.Dropdown(["Concept", "Person", "Organization", "Technology", "Event"], value="Concept", label="类型")
-                        entity_btn = gr.Button("创建实体")
-                        entity_res = gr.HTML()
+                        gr.HTML('<div class="data-section"><h4>实体管理</h4></div>')
+                        entity_name = gr.Textbox(
+                            placeholder="实体名称",
+                            label="实体名称"
+                        )
+                        entity_type = gr.Dropdown(
+                            choices=ENTITY_TYPES,
+                            value="Concept",
+                            label="实体类型"
+                        )
+                        entity_button = gr.Button("创建实体")
+                        entity_result = gr.HTML()
 
-                        from_e = gr.Textbox(label="源实体")
-                        to_e = gr.Textbox(label="目标实体")
-                        rel_type = gr.Textbox(label="关系")
-                        rel_btn = gr.Button("创建关系")
-                        rel_res = gr.HTML()
+                        gr.HTML('<div class="data-section"><h4>关系管理</h4></div>')
+                        from_entity = gr.Textbox(
+                            label="源实体"
+                        )
+                        to_entity = gr.Textbox(
+                            label="目标实体"
+                        )
+                        relation_type = gr.Textbox(
+                            placeholder="如：包含、属于、相关",
+                            label="关系类型"
+                        )
+                        relation_button = gr.Button("创建关系")
+                        relation_result = gr.HTML()
 
-                insert_btn.click(insert_doc, [doc_text, doc_title, doc_source], [insert_res])
-                entity_btn.click(create_entity, [entity_name, entity_type], [entity_res])
-                rel_btn.click(create_relation, [from_e, to_e, rel_type], [rel_res])
+                # 绑定事件
+                insert_button.click(
+                    insert_document,
+                    inputs=[doc_text, doc_title, doc_source],
+                    outputs=[insert_result]
+                )
+                entity_button.click(
+                    create_entity,
+                    inputs=[entity_name, entity_type],
+                    outputs=[entity_result]
+                )
+                relation_button.click(
+                    create_relation,
+                    inputs=[from_entity, to_entity, relation_type],
+                    outputs=[relation_result]
+                )
 
-        gr.HTML('<div class="footer">知识图谱增强RAG系统 | FastAPI + Milvus + Neo4j + 阿里云LLM</div>')
+        # 页脚
+        gr.HTML(
+            '<div class="footer">知识图谱增强RAG系统 | FastAPI + Milvus + Neo4j + 阿里云LLM</div>'
+        )
 
     return demo
 
 
+# ==================== 主入口 ====================
+
 if __name__ == "__main__":
-    create_interface().launch(server_name="0.0.0.0", server_port=settings.gradio_port, share=False, show_error=True)
+    demo = create_interface()
+    demo.launch(
+        server_name="0.0.0.0",
+        server_port=settings.gradio_port,
+        share=False,
+        show_error=True,
+        css=load_css("light")
+    )
