@@ -1,0 +1,33 @@
+# Web框架
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+gradio==4.16.0
+
+# 向量数据库
+pymilvus==2.3.7
+
+# 图数据库
+neo4j==5.18.0
+
+# Ollama向量化（本地API调用）
+requests>=2.31.0
+
+# 阿里云LLM（OpenAI兼容）- 兼容langchain
+openai>=1.12.0
+
+# 图谱可视化
+pyvis==0.3.2
+networkx==3.2.1
+
+# 配置管理 - 兼容langchain
+pydantic>=2.7.4
+pydantic-settings>=2.1.0
+python-dotenv==1.0.1
+
+# 数据处理
+numpy>=1.26.3
+pandas>=2.1.4
+
+# 工具
+tqdm==4.66.1
+httpx>=0.26.0
